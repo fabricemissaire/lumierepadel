@@ -627,7 +627,10 @@ def calculer(etat, cfg):
                 fusion.append((d, f))
 
         allume = any(d - avant <= maintenant < f + apres for d, f in fusion)
-        if perime:
+        hors_heures = not (ouv - avant <= maintenant < ferm + apres)
+        if hors_heures and cfg["source"] in ("public", "fichier"):
+            statut = False                    # club fermé : lumières éteintes, même sans relevé du jour
+        elif perime:
             statut = None
         elif allume:
             statut = True
@@ -870,6 +873,7 @@ def donnees_jour(etat, cfg):
         "releve": etat.signature,
         "publie": maintenant.astimezone(tz).strftime("%H:%M"),
         "ouverture": ms(ouv), "fermeture": ms(ferm),
+        "ouv_min": hm_vers_min(cfg["ouverture"]), "ferm_min": hm_vers_min(cfg["fermeture"]),
         "avant": cfg["minutes_avant"] * 60000, "apres": cfg["minutes_apres"] * 60000,
         "fuseau": cfg["fuseau"], "terrains": terrains,
     }
@@ -919,8 +923,10 @@ const COUL = {allume:"#30c46c", eteint:"#e5484d", inconnu:"#f5a623"};
 const TXT = {allume:"ALLUMÉ", eteint:"ÉTEINT", inconnu:"INCONNU"};
 const hm = t => new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",timeZone:D.fuseau});
 const jourIci = () => new Date().toLocaleDateString("sv-SE",{timeZone:D.fuseau});
+function minutesIci(t){ const [h,m] = new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:D.fuseau}).split(":").map(Number); return h*60+m; }
+function horsHeures(now){ const m = minutesIci(now); return m < D.ouv_min - D.avant/60000 || m >= D.ferm_min + D.apres/60000; }
 function etatTerrain(t, now, aJour){
-  if(!aJour) return "inconnu";
+  if(!aJour) return horsHeures(now) ? "eteint" : "inconnu";
   for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant<=now && now<f+D.apres) return "allume";
   if(now<D.ouverture || now>=D.fermeture) return "eteint";
   for(const [d,f,s] of t.blocs) if(d<=now && now<f) return s==="inconnu" ? "inconnu" : "eteint";
@@ -933,7 +939,7 @@ function rendre(){
   document.getElementById("titre").textContent = (MODE==="planning" ? "Planning padel — " : "Éclairage des terrains — ") + D.jour_texte;
   const lien = MODE==="planning" ? '<a href="voyants.html">voir les voyants</a>' : '<a href="index.html">voir le planning</a>';
   document.getElementById("sous").innerHTML = "Relevé Playtomic : "+(D.releve? hm(D.releve):"—")+" · heure actuelle "+hm(now)+" · "+lien;
-  document.getElementById("err").innerHTML = aJour ? "" : '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
+  document.getElementById("err").innerHTML = (aJour || horsHeures(now)) ? "" : '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
   const pct = t => Math.max(0,Math.min(100,(t-D.ouverture)/(D.fermeture-D.ouverture)*100));
   let h = "";
   if(MODE==="planning"){
@@ -955,10 +961,10 @@ function rendre(){
   } else {
     h = '<div class="cartes">';
     for(const t of D.terrains){
-      const e = etatTerrain(t, now, aJour), c = enCours(t, now), p = prochaine(t, now);
+      const e = etatTerrain(t, now, aJour), c = aJour ? enCours(t, now) : null, p = aJour ? prochaine(t, now) : null;
       const l = []; if(c) l.push("Occupé "+c); if(p) l.push("Prochaine : "+p);
       if(e==="inconnu") l.push("Pas de donnée fiable : utiliser la télécommande");
-      if(!l.length) l.push("Plus de réservation aujourd'hui");
+      if(!l.length) l.push(horsHeures(now) ? "Club fermé" : "Plus de réservation aujourd'hui");
       h += `<div class="carte" style="border-color:${COUL[e]}"><div class="n">${t.nom}</div>
             <div class="v" style="background:${COUL[e]};box-shadow:0 0 45px ${COUL[e]}"></div>
             <div class="s" style="color:${COUL[e]}">${TXT[e]}</div><div class="d">${l.join("<br>")}</div></div>`;

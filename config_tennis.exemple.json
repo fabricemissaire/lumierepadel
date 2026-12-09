@@ -1,14 +1,33 @@
 {
   "source": "iclub",
-  "iclub": {"club_id": 80, "activite_id": 108},
+  "sport": "tennis",
+  "iclub": {
+    "club_id": 80,
+    "activite_id": 108
+  },
+  "ouverture": "08:00",
+  "fermeture": "23:30",
   "minutes_avant": 5,
   "minutes_apres": 5,
-  "intervalle_sync_s": 180,
+  "intervalle_sync_s": 600,
+  "fuseau": "Europe/Brussels",
   "port": 8081,
+  "liens_autres_pages": {
+    "Padel": "../padel/"
+  },
   "alertes": {
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "home_assistant_webhook": "",
     "erreurs_avant_alerte": 3
+  },
+  "publication": {
+    "active": false,
+    "hote": "ssh.XXXXXXX.service.one",
+    "port": 22,
+    "utilisateur": "XXXXXXX_ssh",
+    "mot_de_passe": "A_REMPLIR_EN_LOCAL_UNIQUEMENT",
+    "dossier": "webroots/www/tennis",
+    "intervalle_s": 300
   }
 }

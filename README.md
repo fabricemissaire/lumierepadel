@@ -91,7 +91,8 @@ py playtomic_lumieres.py --demo              # fausses données, pour voir l'aff
 py playtomic_lumieres.py --test-publication  # teste la connexion SFTP et affiche les dossiers
 py playtomic_lumieres.py --test-alerte       # teste les alertes (Telegram / Home Assistant)
 py playtomic_lumieres.py --diagnostic        # diagnostic de la source configurée
-py playtomic_lumieres.py --config config_tennis.json   # tennis via i-Club (port 8081)
+py playtomic_lumieres.py --config config_tennis.json             # tennis via i-Club (port 8081)
+py playtomic_lumieres.py --config config_tennis.json --publier   # publie le planning tennis s'il a changé
 py playtomic_lumieres.py --test-lumiere Beobank on     # ordre manuel à un relais / émetteur
 ```
 

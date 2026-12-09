@@ -102,6 +102,7 @@ CONFIG_DEFAUT = {
         "33227dac-b2f9-40a5-9700-cc4e225d6e89": "Van der Valk",
     },
     "fuseau": "Europe/Brussels",
+    "sport": "padel",             # texte affiché dans les titres (padel / tennis)
     "port": 8080,
     "alertes": {
         "telegram_bot_token": "",
@@ -889,6 +890,9 @@ def donnees_jour(etat, cfg):
         "ouv_min": hm_vers_min(cfg["ouverture"]), "ferm_min": hm_vers_min(cfg["fermeture"]),
         "avant": cfg["minutes_avant"] * 60000, "apres": cfg["minutes_apres"] * 60000,
         "fuseau": cfg["fuseau"], "terrains": terrains,
+        "sport": cfg.get("sport", "padel"),
+        "liens": cfg.get("liens_autres_pages", {}),
+        "source_txt": "Lecture i-Club" if cfg["source"] == "iclub" else "Relevé Playtomic",
     }
 
 
@@ -949,9 +953,10 @@ function prochaine(t, now){ for(const [d,f,s] of t.blocs) if(s==="reserve" && d-
 function enCours(t, now){ for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant<=now && now<f+D.apres) return hm(d)+" – "+hm(f); return null; }
 function rendre(){
   const now = Date.now(), aJour = (jourIci()===D.jour);
-  document.getElementById("titre").textContent = (MODE==="planning" ? "Planning padel — " : "Éclairage des terrains — ") + D.jour_texte;
-  const lien = MODE==="planning" ? '<a href="voyants.html">voir les voyants</a>' : '<a href="index.html">voir le planning</a>';
-  document.getElementById("sous").innerHTML = "Relevé Playtomic : "+(D.releve? hm(D.releve):"—")+" · heure actuelle "+hm(now)+" · "+lien;
+  document.getElementById("titre").textContent = (MODE==="planning" ? "Planning " + D.sport + " — " : "Éclairage " + D.sport + " — ") + D.jour_texte;
+  let lien = MODE==="planning" ? '<a href="voyants.html">voir les voyants</a>' : '<a href="index.html">voir le planning</a>';
+  for (const [txt, url] of Object.entries(D.liens || {})) lien += ` · <a href="${url}">${txt}</a>`;
+  document.getElementById("sous").innerHTML = (D.source_txt||"Relevé")+" : "+(D.releve? hm(D.releve):"—")+" · heure actuelle "+hm(now)+" · "+lien;
   document.getElementById("err").innerHTML = (aJour || horsHeures(now)) ? "" : '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
   const pct = t => Math.max(0,Math.min(100,(t-D.ouverture)/(D.fermeture-D.ouverture)*100));
   let h = "";
@@ -962,7 +967,8 @@ function rendre(){
       const e = etatTerrain(t, now, aJour);
       let blocs = "";
       for(const [d,f,s] of t.blocs){
-        const txt = s==="reserve" ? hm(d)+" – "+hm(f) : (s==="inconnu" ? "?" : "");
+        const large = pct(f)-pct(d);
+        const txt = s==="reserve" ? (large >= 9 ? hm(d)+" – "+hm(f) : (large >= 5 ? hm(d) : "")) : (s==="inconnu" ? "?" : "");
         blocs += `<div class="bloc ${s}${f<=now?" passe":""}" style="left:${pct(d).toFixed(2)}%;width:${(pct(f)-pct(d)).toFixed(2)}%" title="${hm(d)} – ${hm(f)}">${txt}</div>`;
       }
       if(aJour && now>=D.ouverture && now<=D.fermeture) blocs += `<div class="maintenant" style="left:${pct(now).toFixed(2)}%"></div>`;
@@ -1005,22 +1011,33 @@ def pages_publiques(etat, cfg, demo):
     js = json.dumps(donnees, ensure_ascii=False).replace("</", "<\\/")
     page = lambda mode, titre: (PAGE_PUBLIQUE.replace("__DONNEES__", js)
                                 .replace("__MODE__", mode).replace("__TITRE__", titre))
-    return {"index.html": page("planning", "Planning padel"), "voyants.html": page("voyants", "Lumières padel")}
+    sport = cfg.get("sport", "padel")
+    return {"index.html": page("planning", f"Planning {sport}"), "voyants.html": page("voyants", f"Lumières {sport}")}
 
 
 FICHIER_DERNIERE_PUB = os.path.join(ICI, "derniere_publication.txt")
+CFG_COURANTE = {}
+
+
+def fichier_derniere_pub():
+    """Un fichier par dossier publié (padel et tennis ne se mélangent pas)."""
+    dossier = CFG_COURANTE.get("publication", {}).get("dossier", "")
+    nom = os.path.basename(dossier.rstrip("/")) if dossier else ""
+    if not nom or nom == "padel":
+        return FICHIER_DERNIERE_PUB
+    return os.path.join(ICI, f"derniere_publication_{nom}.txt")
 
 
 def deja_publie(signature):
     try:
-        with open(FICHIER_DERNIERE_PUB, encoding="utf-8") as f:
+        with open(fichier_derniere_pub(), encoding="utf-8") as f:
             return f.read().strip() == f"{signature}|{datetime.now().date()}"
     except OSError:
         return False
 
 
 def noter_publication(signature):
-    with open(FICHIER_DERNIERE_PUB, "w", encoding="utf-8") as f:
+    with open(fichier_derniere_pub(), "w", encoding="utf-8") as f:
         f.write(f"{signature}|{datetime.now().date()}")
 
 
@@ -1102,8 +1119,10 @@ def boucle_publication(etat, cfg, demo):
 def publier_une_fois(cfg):
     """Mode ponctuel (Planificateur de tâches Windows) : lit le relevé, publie s'il est nouveau, s'arrête."""
     tz = ZoneInfo(cfg["fuseau"])
+    if cfg["source"] == "iclub":
+        return publier_une_fois_iclub(cfg)
     if cfg["source"] != "fichier":
-        sys.exit("--publier fonctionne avec \"source\": \"fichier\"")
+        sys.exit("--publier fonctionne avec \"source\": \"fichier\" ou \"iclub\"")
     etat, obs, source = Etat(cfg), Observations(), SourceFichier(cfg)
     capture, jour_releve, libres = source.lire()
     obs.mettre_a_jour(source.terrains, libres, jour_releve, cfg, capture)
@@ -1118,6 +1137,30 @@ def publier_une_fois(cfg):
     publier(etat, cfg, False)
     noter_publication(etat.signature)
     print(f"[{datetime.now(tz):%H:%M:%S}] relevé de {capture.astimezone(tz):%H:%M} publié")
+
+
+def publier_une_fois_iclub(cfg):
+    """Tennis : lit le planning public i-Club du jour, publie s'il a changé, puis s'arrête."""
+    import hashlib
+    tz = ZoneInfo(cfg["fuseau"])
+    source = SourceIClub(cfg)
+    aujourdhui = datetime.now(tz).date()
+    intervalles = source.reservations(aujourdhui, tz)
+    etat = Etat(cfg)
+    etat.terrains = dict(source.terrains)
+    etat.intervalles = intervalles
+    etat.derniere_sync = datetime.now(timezone.utc)
+    contenu = json.dumps({r: [(d.isoformat(), f.isoformat()) for d, f, _ in sorted(l)]
+                          for r, l in intervalles.items()}, sort_keys=True)
+    signature = hashlib.sha1(contenu.encode()).hexdigest()[:16]
+    etat.signature = etat.derniere_sync.isoformat()        # heure de lecture affichée sur la page
+    if deja_publie(signature):
+        print(f"[{datetime.now(tz):%H:%M:%S}] planning tennis inchangé : rien à faire")
+        return
+    publier(etat, cfg, False)
+    noter_publication(signature)
+    nb = sum(len(l) for l in intervalles.values())
+    print(f"[{datetime.now(tz):%H:%M:%S}] planning tennis publié ({nb} réservation(s))")
 
 
 def test_publication(cfg):
@@ -1376,6 +1419,7 @@ def main():
     args = p.parse_args()
 
     cfg = charger_config(os.path.abspath(args.config) if args.config else None)
+    CFG_COURANTE.update(cfg)
     if args.port:
         cfg["port"] = args.port
     if args.diagnostic:

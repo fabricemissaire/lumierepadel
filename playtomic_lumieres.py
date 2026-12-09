@@ -131,7 +131,8 @@ CONFIG_DEFAUT = {
         "intervalle_s": 300,
     },
     # Uniquement pour "source": "iclub" (page publique de réservation i-Club, tennis)
-    "iclub": {"club_id": 80, "activite_id": 108, "noms_terrains": [], "terrains_attendus": 6},
+    "iclub": {"club_id": 80, "activite_id": 108, "noms_terrains": [], "terrains_attendus": 6,
+              "terrains_eclaires": []},   # vide = tous ; sinon seulement ces terrains (ex. les bulles)
     # Uniquement pour "source": "api"
     "client_id": "",
     "secret": "",
@@ -438,9 +439,16 @@ class SourceIClub:
         if "ClubID" not in html and str(self.cfg["iclub"]["club_id"]) not in html:
             raise ErreurSource("i-Club : la page reçue n'est pas le planning du club", format_change=True)
         self.terrains = {str(i): n.strip() for i, n in enumerate(noms)}
+        garder = [re.sub(r"\s+", "", n).lower() for n in self.cfg["iclub"].get("terrains_eclaires") or []]
+        if garder:
+            self.terrains = {rid: n for rid, n in self.terrains.items()
+                             if re.sub(r"\s+", "", n).lower() in garder}
+            if len(self.terrains) != len(garder):
+                raise ErreurSource("i-Club : terrains à éclairer introuvables "
+                                   f"({', '.join(self.cfg['iclub']['terrains_eclaires'])})", format_change=True)
         out = {rid: [] for rid in self.terrains}
         for _id, debut, fin, titre, uid in RE_RESA.findall(html):
-            if int(uid) >= len(noms) or re.search(r"ferm", titre, re.I):
+            if int(uid) >= len(noms) or uid not in out or re.search(r"ferm", titre, re.I):
                 continue                      # colonnes fantômes / terrain fermé
             def conv(txt):
                 v = [x.strip() for x in txt.split(",")]

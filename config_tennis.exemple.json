@@ -4,7 +4,12 @@
   "iclub": {
     "club_id": 80,
     "activite_id": 108,
-    "terrains_attendus": 6
+    "terrains_attendus": 6,
+    "terrains_eclaires": [
+      "Bulle HAUT 1",
+      "Bulle HAUT 2",
+      "Bulle HAUT 3"
+    ]
   },
   "ouverture": "08:00",
   "fermeture": "23:30",

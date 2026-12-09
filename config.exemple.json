@@ -30,5 +30,22 @@
     "intervalle_s": 300
   },
   "client_id": "",
-  "secret": ""
+  "secret": "",
+  "pilotage": {
+    "actif": false,
+    "simulation": true,
+    "intervalle_s": 30,
+    "terrains": {
+      "4da94613-e921-4f4c-abd8-cbc05e681cbc": {
+        "type": "shelly",
+        "adresse": "192.168.1.50",
+        "canal": 0
+      },
+      "33227dac-b2f9-40a5-9700-cc4e225d6e89": {
+        "type": "http",
+        "url_allumer": "http://192.168.1.60/allumer",
+        "url_eteindre": "http://192.168.1.60/eteindre"
+      }
+    }
+  }
 }

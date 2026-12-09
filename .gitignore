@@ -13,6 +13,7 @@ observations.json
 observations.json.tmp
 derniere_publication.txt
 diagnostic.json
+journal_lumieres.log
 
 # --- Python / système ---
 __pycache__/

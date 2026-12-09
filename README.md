@@ -92,6 +92,7 @@ py playtomic_lumieres.py --test-publication  # teste la connexion SFTP et affich
 py playtomic_lumieres.py --test-alerte       # teste les alertes (Telegram / Home Assistant)
 py playtomic_lumieres.py --diagnostic        # diagnostic de la source configurée
 py playtomic_lumieres.py --config config_tennis.json   # tennis via i-Club (port 8081)
+py playtomic_lumieres.py --test-lumiere Beobank on     # ordre manuel à un relais / émetteur
 ```
 
 ### Sources (`"source"` dans config.json)
@@ -126,6 +127,12 @@ Les instructions complètes des tâches sont dans [`docs/tache_releve.md`](docs/
 
 ---
 
+## Commande des lumières (préparée, désactivée)
+
+Partie `"pilotage"` de `config.json` : relais **Shelly** ou n'importe quelle **adresse web** (Home Assistant, Tasmota, passerelle radio). Mode **simulation** pour tester sans rien commander, journal dans `journal_lumieres.log`. Règles : action seulement aux changements, rien en « inconnu », jamais d'extinction au démarrage.
+
+Voir [`docs/materiel.md`](docs/materiel.md) (télécommandes, émetteurs, relais) et [`docs/installation_pc_club.md`](docs/installation_pc_club.md).
+
 ## Fichiers
 
 | Fichier | Dans Git ? | Rôle |
@@ -136,7 +143,7 @@ Les instructions complètes des tâches sont dans [`docs/tache_releve.md`](docs/
 | `releve_padel.json` | ❌ | dernier relevé |
 | `observations.json` | ❌ | mémoire des créneaux relevés |
 | `sftp_hote_connu.txt` | ❌ | empreinte du serveur SFTP |
-| `derniere_publication.txt`, `diagnostic.json` | ❌ | fonctionnement |
+| `derniere_publication.txt`, `diagnostic.json`, `journal_lumieres.log` | ❌ | fonctionnement |
 
 ---
 

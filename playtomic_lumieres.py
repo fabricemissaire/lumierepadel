@@ -19,6 +19,7 @@ Commandes :
   python3 playtomic_lumieres.py --test-alerte  # envoie une alerte de test
   python3 playtomic_lumieres.py --test-publication   # teste l'envoi vers le site web (SFTP)
   python3 playtomic_lumieres.py --publier            # publie le dernier relevé s'il est nouveau, puis s'arrête
+  python3 playtomic_lumieres.py --test-lumiere Beobank on    # ordre manuel à un relais
   python3 playtomic_lumieres.py --config config_tennis.json   # tennis via i-Club
 
 Python 3.9+ standard uniquement, rien à installer.
@@ -108,6 +109,16 @@ CONFIG_DEFAUT = {
         "home_assistant_webhook": "",   # ex. http://homeassistant.local:8123/api/webhook/lumieres_padel
         "erreurs_avant_alerte": 3,
     },
+    # Commande des lumières (relais). Désactivée par défaut ; "simulation" = journal seulement.
+    "pilotage": {
+        "actif": False,
+        "simulation": True,
+        "intervalle_s": 30,
+        "terrains": {
+            # "<resource_id>": {"type": "shelly", "adresse": "192.168.1.50", "canal": 0}
+            # "<resource_id>": {"type": "http", "url_allumer": "http://...", "url_eteindre": "http://..."}
+        },
+    },
     # Publication des pages sur un hébergement web (one.com) par SFTP
     "publication": {
         "active": False,
@@ -135,10 +146,12 @@ def charger_config(chemin=None):
         alertes = perso.pop("alertes", {})
         iclub = perso.pop("iclub", {})
         publication = perso.pop("publication", {})
+        pilotage = perso.pop("pilotage", {})
         cfg.update(perso)
         cfg["alertes"].update(alertes)
         cfg["iclub"].update(iclub)
         cfg["publication"].update(publication)
+        cfg["pilotage"].update(pilotage)
     return cfg
 
 
@@ -1149,6 +1162,104 @@ def test_publication(cfg):
     print("\nEnvoie-moi ce résultat : je te dirai si le dossier est le bon pour le site.")
 
 
+# ==========================================================================
+# Commande des lumières (relais Shelly ou adresse web)
+# ==========================================================================
+FICHIER_JOURNAL = os.path.join(ICI, "journal_lumieres.log")
+
+
+def journal(message):
+    ligne = f"{datetime.now():%Y-%m-%d %H:%M:%S}  {message}"
+    print(ligne, flush=True)
+    try:
+        with open(FICHIER_JOURNAL, "a", encoding="utf-8") as f:
+            f.write(ligne + "\n")
+    except OSError:
+        pass
+
+
+def commander(appareil, allumer):
+    """Envoie l'ordre à l'appareil. Retourne un texte de confirmation, ou lève une exception."""
+    type_ = appareil.get("type")
+    if type_ == "shelly":                         # Shelly Gen2/Gen3 (Plus, Pro) : API RPC locale
+        url = (f"http://{appareil['adresse']}/rpc/Switch.Set?id={int(appareil.get('canal', 0))}"
+               f"&on={'true' if allumer else 'false'}")
+    elif type_ == "http":                         # n'importe quel appareil commandable par une adresse web
+        url = appareil["url_allumer" if allumer else "url_eteindre"]
+    else:
+        raise ValueError(f"type d'appareil inconnu : {type_}")
+    req = urllib.request.Request(url, method=appareil.get("methode", "GET"))
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return f"HTTP {r.status}"
+
+
+def boucle_pilotage(etat, cfg):
+    """Règles :
+    - on n'agit qu'aux CHANGEMENTS (éteint -> allumé, allumé -> éteint) : une lumière allumée
+      à la main n'est pas éteinte en pleine partie ;
+    - « inconnu » : on ne fait RIEN (télécommandes) ;
+    - au démarrage, on peut ALLUMER si une réservation est en cours, jamais éteindre ;
+    - en cas d'échec, on réessaie au passage suivant (3 fois au maximum), puis alerte."""
+    pil = cfg["pilotage"]
+    simulation = pil.get("simulation", True)
+    alertes = Alertes(cfg)
+    precedent = {}          # resource_id -> dernier état connu ("allume" / "eteint")
+    a_faire = {}            # resource_id -> (allumer, essais)
+    journal(f"Pilotage démarré ({'SIMULATION, aucun ordre envoyé' if simulation else 'RÉEL'})")
+    while True:
+        with etat.verrou:
+            terrains, _ = calculer(etat, cfg)
+        for t in terrains:
+            rid, e = t["resource_id"], t["etat"]
+            appareil = pil["terrains"].get(rid)
+            if not appareil or e == "inconnu":
+                continue
+            avant = precedent.get(rid)
+            if avant is None:                       # démarrage
+                if e == "allume":
+                    a_faire[rid] = (True, 0)
+            elif avant != e:                        # changement
+                a_faire[rid] = (e == "allume", 0)
+            precedent[rid] = e
+        for rid, (allumer, essais) in list(a_faire.items()):
+            nom = etat.terrains.get(rid, rid)
+            action = "ALLUMER" if allumer else "ÉTEINDRE"
+            if simulation:
+                journal(f"[simulation] {nom} : {action}")
+                del a_faire[rid]
+                continue
+            try:
+                rep = commander(pil["terrains"][rid], allumer)
+                journal(f"{nom} : {action} -> {rep}")
+                del a_faire[rid]
+            except Exception as ex:
+                essais += 1
+                journal(f"{nom} : {action} ÉCHEC ({ex}) essai {essais}/3")
+                if essais >= 3:
+                    del a_faire[rid]
+                    alertes.probleme(f"pilotage-{rid}", "Lumières padel : commande en échec",
+                                     f"{nom} : impossible {'d’allumer' if allumer else 'd’éteindre'} ({ex}). Utiliser la télécommande.")
+                else:
+                    a_faire[rid] = (allumer, essais)
+        time.sleep(max(10, int(pil.get("intervalle_s", 30))))
+
+
+def test_pilotage(cfg, rid_ou_nom, allumer):
+    pil = cfg["pilotage"]
+    cible = None
+    for rid, app in pil["terrains"].items():
+        if rid == rid_ou_nom or cfg["noms_terrains"].get(rid, "").lower() == rid_ou_nom.lower():
+            cible = (rid, app)
+    if not cible:
+        sys.exit(f"Terrain « {rid_ou_nom} » absent de pilotage.terrains dans config.json")
+    nom = cfg["noms_terrains"].get(cible[0], cible[0])
+    print(f"{nom} : {'ALLUMER' if allumer else 'ÉTEINDRE'} …")
+    try:
+        print("   OK :", commander(cible[1], allumer))
+    except Exception as e:
+        print("   ÉCHEC :", e)
+
+
 def creer_handler(etat, cfg, demo):
     tz = ZoneInfo(cfg["fuseau"])
 
@@ -1260,6 +1371,8 @@ def main():
     p.add_argument("--config", help="autre fichier de configuration (ex. config_tennis.json)")
     p.add_argument("--test-publication", action="store_true", help="teste la connexion SFTP à l'hébergement")
     p.add_argument("--publier", action="store_true", help="publie le dernier relevé s'il est nouveau, puis s'arrête")
+    p.add_argument("--test-lumiere", nargs=2, metavar=("TERRAIN", "on|off"),
+                   help="envoie un ordre manuel à un terrain (ex. --test-lumiere Beobank on)")
     args = p.parse_args()
 
     cfg = charger_config(os.path.abspath(args.config) if args.config else None)
@@ -1271,6 +1384,8 @@ def main():
         return test_publication(cfg)
     if args.publier:
         return publier_une_fois(cfg)
+    if args.test_lumiere:
+        return test_pilotage(cfg, args.test_lumiere[0], args.test_lumiere[1].lower() in ("on", "1", "allumer"))
     if args.test_alerte:
         return Alertes(cfg).envoyer("Lumières padel : test", "Si tu lis ceci, les alertes fonctionnent.")
     if cfg["source"] == "api" and not args.demo and not (cfg["client_id"] and cfg["secret"]):
@@ -1278,6 +1393,8 @@ def main():
 
     etat = Etat(cfg)
     threading.Thread(target=boucle_sync, args=(etat, cfg, args.demo), daemon=True).start()
+    if cfg["pilotage"]["actif"]:
+        threading.Thread(target=boucle_pilotage, args=(etat, cfg), daemon=True).start()
     if cfg["publication"]["active"]:
         if not cfg["publication"]["mot_de_passe"]:
             sys.exit("publication active mais mot_de_passe SFTP vide dans config.json")

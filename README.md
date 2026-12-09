@@ -38,8 +38,8 @@ Voyants et planning d'éclairage des 2 terrains de padel (**Beobank** et **Van d
  │   http://localhost:8080/planning        │                                │
  └─────────────────────────────────────────┼────────────────────────────────┘
                                            ▼
-                        Hébergement web : /padel/  (planning)
-                                          /padel/voyants.html
+                        Hébergement web : /smashing/  (planning padel + tennis)
+                                          /smashing/voyants.html
 
  PLUS TARD :  PC du club ──⑧──► relais (ex. Shelly) ──► LUMIÈRES
               en cas de doute (orange) : on n'éteint rien → télécommandes

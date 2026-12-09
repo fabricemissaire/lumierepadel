@@ -131,7 +131,7 @@ CONFIG_DEFAUT = {
         "intervalle_s": 300,
     },
     # Uniquement pour "source": "iclub" (page publique de réservation i-Club, tennis)
-    "iclub": {"club_id": 80, "activite_id": 108, "noms_terrains": []},
+    "iclub": {"club_id": 80, "activite_id": 108, "noms_terrains": [], "terrains_attendus": 6},
     # Uniquement pour "source": "api"
     "client_id": "",
     "secret": "",
@@ -428,8 +428,15 @@ class SourceIClub:
         noms = noms or list(self.cfg["iclub"]["noms_terrains"])
         if not noms:
             raise ErreurSource("i-Club : liste des terrains introuvable", format_change=True)
-        if "events" not in html or "new Date(" not in html:
-            raise ErreurSource("i-Club : planning introuvable dans la page", format_change=True)
+        if not re.search(r"events\s*:\s*\[", html):
+            raise ErreurSource("i-Club : la liste des réservations n'est plus dans la page (page modifiée ?)",
+                               format_change=True)
+        attendus = self.cfg["iclub"].get("terrains_attendus")
+        if attendus and len(noms) != int(attendus):
+            raise ErreurSource(f"i-Club : {len(noms)} terrains trouvés au lieu de {attendus} (page modifiée ?)",
+                               format_change=True)
+        if "ClubID" not in html and str(self.cfg["iclub"]["club_id"]) not in html:
+            raise ErreurSource("i-Club : la page reçue n'est pas le planning du club", format_change=True)
         self.terrains = {str(i): n.strip() for i, n in enumerate(noms)}
         out = {rid: [] for rid in self.terrains}
         for _id, debut, fin, titre, uid in RE_RESA.findall(html):
@@ -893,114 +900,130 @@ def donnees_jour(etat, cfg):
         "sport": cfg.get("sport", "padel"),
         "liens": cfg.get("liens_autres_pages", {}),
         "source_txt": "Lecture i-Club" if cfg["source"] == "iclub" else "Relevé Playtomic",
+        "erreur": etat.erreur,
     }
 
 
 PAGE_PUBLIQUE = r"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="600">
 <title>__TITRE__</title>
 <style>
  body{margin:0;font-family:system-ui,sans-serif;background:#0f1419;color:#e6e6e6}
  h1{font-weight:600;margin:24px 24px 4px;font-size:1.6rem}
- .sous{margin:0 24px 20px;color:#8a96a3} .sous a{color:#8ab4f8}
- .err{margin:0 24px 16px;padding:12px;border-radius:8px;background:#4a1f1f;color:#ffb4b4}
+ h2{font-weight:600;margin:28px 24px 4px;font-size:1.3rem}
+ .sous{margin:0 24px 14px;color:#8a96a3} .sous a{color:#8ab4f8}
+ .err{margin:0 24px 12px;padding:12px;border-radius:8px;background:#4a1f1f;color:#ffb4b4}
  .grille{margin:0 24px;background:#1c232b;border-radius:16px;padding:16px 20px 20px}
  .ligne{display:flex;align-items:center;margin:10px 0}
- .nom{width:210px;flex:none;font-size:1.15rem;font-weight:600;display:flex;align-items:center;gap:12px}
- .lampe{width:30px;height:30px;border-radius:50%;flex:none}
- .etat{display:block;font-size:.8rem;font-weight:700;letter-spacing:.04em}
- .piste{position:relative;flex:1;height:64px;background:#262f39;border-radius:10px;overflow:hidden}
+ .nom{width:210px;flex:none;font-size:1.1rem;font-weight:600;display:flex;align-items:center;gap:12px}
+ .lampe{width:28px;height:28px;border-radius:50%;flex:none}
+ .etat{display:block;font-size:.78rem;font-weight:700;letter-spacing:.04em}
+ .piste{position:relative;flex:1;height:54px;background:#262f39;border-radius:10px;overflow:hidden}
  .heures{position:relative;flex:1;height:22px;color:#8a96a3;font-size:.85rem}
  .heures span{position:absolute;transform:translateX(-50%)}
- .bloc{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:.95rem;
+ .bloc{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:.9rem;
        font-weight:600;border-right:1px solid #0f1419;box-sizing:border-box;white-space:nowrap;overflow:hidden}
  .reserve{background:#30c46c;color:#06210f} .libre{background:#2d3743;color:#6b7782}
  .inconnu{background:repeating-linear-gradient(45deg,#f5a623 0 8px,#c98712 8px 16px);color:#2b1c00}
  .passe{opacity:.35}
  .maintenant{position:absolute;top:-4px;bottom:-4px;width:3px;background:#4f8cff;border-radius:2px;z-index:2}
- .legende{display:flex;flex-wrap:wrap;gap:22px;margin:18px 24px;color:#a9b4bf;font-size:.9rem}
+ .legende{display:flex;flex-wrap:wrap;gap:22px;margin:24px;color:#a9b4bf;font-size:.9rem}
  .legende i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
- .cartes{display:flex;flex-wrap:wrap;gap:20px;padding:0 24px}
- .carte{flex:1 1 280px;border-radius:16px;padding:24px;background:#1c232b;border:2px solid;text-align:center}
- .carte .n{font-size:1.6rem;font-weight:600}
- .carte .v{width:120px;height:120px;border-radius:50%;margin:20px auto}
- .carte .s{font-size:1.4rem;font-weight:700} .carte .d{margin-top:10px;color:#a9b4bf;line-height:1.5}
+ .cartes{display:flex;flex-wrap:wrap;gap:16px;padding:0 24px}
+ .carte{flex:1 1 220px;border-radius:16px;padding:18px;background:#1c232b;border:2px solid;text-align:center}
+ .carte .n{font-size:1.3rem;font-weight:600}
+ .carte .v{width:90px;height:90px;border-radius:50%;margin:14px auto}
+ .carte .s{font-size:1.2rem;font-weight:700} .carte .d{margin-top:8px;color:#a9b4bf;line-height:1.5;font-size:.95rem}
 </style></head><body>
-<h1 id="titre"></h1>
+<h1 id="titre">Smashing</h1>
 <div class="sous" id="sous"></div>
-<div id="err"></div>
-<div id="contenu"></div>
+<div id="contenu">Chargement…</div>
 <div class="legende" id="legende"></div>
 <script>
-const D = __DONNEES__;
 const MODE = "__MODE__";
+const SPORTS = ["padel", "tennis"];
+const NOMS = {padel: "Padel", tennis: "Tennis"};
 const COUL = {allume:"#30c46c", eteint:"#e5484d", inconnu:"#f5a623"};
 const TXT = {allume:"ALLUMÉ", eteint:"ÉTEINT", inconnu:"INCONNU"};
-const hm = t => new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",timeZone:D.fuseau});
-const jourIci = () => new Date().toLocaleDateString("sv-SE",{timeZone:D.fuseau});
-function minutesIci(t){ const [h,m] = new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:D.fuseau}).split(":").map(Number); return h*60+m; }
-function horsHeures(now){ const m = minutesIci(now); return m < D.ouv_min - D.avant/60000 || m >= D.ferm_min + D.apres/60000; }
-function etatTerrain(t, now, aJour){
-  if(!aJour) return horsHeures(now) ? "eteint" : "inconnu";
+const FUSEAU = "Europe/Brussels";
+let DONNEES = {};
+const hm = t => new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",timeZone:FUSEAU});
+const jourIci = () => new Date().toLocaleDateString("sv-SE",{timeZone:FUSEAU});
+function minutesIci(t){ const [h,m] = new Date(t).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:FUSEAU}).split(":").map(Number); return h*60+m; }
+function horsHeures(D, now){ const m = minutesIci(now); return m < D.ouv_min - D.avant/60000 || m >= D.ferm_min + D.apres/60000; }
+function etatTerrain(D, t, now, aJour){
+  if(!aJour) return horsHeures(D, now) ? "eteint" : "inconnu";
   for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant<=now && now<f+D.apres) return "allume";
   if(now<D.ouverture || now>=D.fermeture) return "eteint";
   for(const [d,f,s] of t.blocs) if(d<=now && now<f) return s==="inconnu" ? "inconnu" : "eteint";
   return "inconnu";
 }
-function prochaine(t, now){ for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant>now) return hm(d)+" – "+hm(f); return null; }
-function enCours(t, now){ for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant<=now && now<f+D.apres) return hm(d)+" – "+hm(f); return null; }
-function rendre(){
-  const now = Date.now(), aJour = (jourIci()===D.jour);
-  document.getElementById("titre").textContent = (MODE==="planning" ? "Planning " + D.sport + " — " : "Éclairage " + D.sport + " — ") + D.jour_texte;
-  let lien = MODE==="planning" ? '<a href="voyants.html">voir les voyants</a>' : '<a href="index.html">voir le planning</a>';
-  for (const [txt, url] of Object.entries(D.liens || {})) lien += ` · <a href="${url}">${txt}</a>`;
-  document.getElementById("sous").innerHTML = (D.source_txt||"Relevé")+" : "+(D.releve? hm(D.releve):"—")+" · heure actuelle "+hm(now)+" · "+lien;
-  document.getElementById("err").innerHTML = (aJour || horsHeures(now)) ? "" : '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
+const enCours = (D,t,now) => { for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant<=now && now<f+D.apres) return hm(d)+" – "+hm(f); return null; };
+const prochaine = (D,t,now) => { for(const [d,f,s] of t.blocs) if(s==="reserve" && d-D.avant>now) return hm(d)+" – "+hm(f); return null; };
+
+async function charger(){
+  for(const s of SPORTS){
+    try{ const r = await fetch(`donnees_${s}.json?t=${Date.now()}`, {cache:"no-store"}); if(r.ok) DONNEES[s] = await r.json(); }catch(e){}
+  }
+  rendre();
+}
+function section(D, now){
+  const aJour = (jourIci()===D.jour);
+  let h = `<h2>${NOMS[D.sport]||D.sport}</h2><div class="sous">${D.source_txt||"Relevé"} : ${D.releve? hm(D.releve):"—"}</div>`;
+  if(D.erreur) return h + `<div class="err">⚠ ${D.erreur}<br>Données non fiables : utiliser les télécommandes.</div>`;
+  if(!aJour && !horsHeures(D, now)) h += '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
   const pct = t => Math.max(0,Math.min(100,(t-D.ouverture)/(D.fermeture-D.ouverture)*100));
-  let h = "";
   if(MODE==="planning"){
     let heures = ""; for(let t=Math.ceil(D.ouverture/3600000)*3600000; t<=D.fermeture; t+=3600000) heures += `<span style="left:${pct(t).toFixed(2)}%">${hm(t).slice(0,2)}h</span>`;
-    h = `<div class="grille"><div class="ligne"><div class="nom"></div><div class="heures">${heures}</div></div>`;
+    h += `<div class="grille"><div class="ligne"><div class="nom"></div><div class="heures">${heures}</div></div>`;
     for(const t of D.terrains){
-      const e = etatTerrain(t, now, aJour);
+      const e = etatTerrain(D, t, now, aJour);
       let blocs = "";
-      for(const [d,f,s] of t.blocs){
+      if(aJour) for(const [d,f,s] of t.blocs){
         const large = pct(f)-pct(d);
         const txt = s==="reserve" ? (large >= 9 ? hm(d)+" – "+hm(f) : (large >= 5 ? hm(d) : "")) : (s==="inconnu" ? "?" : "");
-        blocs += `<div class="bloc ${s}${f<=now?" passe":""}" style="left:${pct(d).toFixed(2)}%;width:${(pct(f)-pct(d)).toFixed(2)}%" title="${hm(d)} – ${hm(f)}">${txt}</div>`;
+        blocs += `<div class="bloc ${s}${f<=now?" passe":""}" style="left:${pct(d).toFixed(2)}%;width:${large.toFixed(2)}%" title="${hm(d)} – ${hm(f)}">${txt}</div>`;
       }
       if(aJour && now>=D.ouverture && now<=D.fermeture) blocs += `<div class="maintenant" style="left:${pct(now).toFixed(2)}%"></div>`;
-      h += `<div class="ligne"><div class="nom"><div class="lampe" style="background:${COUL[e]};box-shadow:0 0 16px ${COUL[e]}"></div>
+      h += `<div class="ligne"><div class="nom"><div class="lampe" style="background:${COUL[e]};box-shadow:0 0 14px ${COUL[e]}"></div>
             <div>${t.nom}<span class="etat" style="color:${COUL[e]}">💡 ${TXT[e]}</span></div></div><div class="piste">${blocs}</div></div>`;
     }
     h += "</div>";
-    document.getElementById("legende").innerHTML = '<span><i class="reserve"></i>Réservé (lumière)</span><span><i class="libre"></i>Libre</span><span><i class="inconnu"></i>Inconnu</span><span><i style="background:#4f8cff"></i>Maintenant</span>';
   } else {
-    h = '<div class="cartes">';
+    h += '<div class="cartes">';
     for(const t of D.terrains){
-      const e = etatTerrain(t, now, aJour), c = aJour ? enCours(t, now) : null, p = aJour ? prochaine(t, now) : null;
+      const e = etatTerrain(D, t, now, aJour), c = aJour ? enCours(D,t,now) : null, p = aJour ? prochaine(D,t,now) : null;
       const l = []; if(c) l.push("Occupé "+c); if(p) l.push("Prochaine : "+p);
-      if(e==="inconnu") l.push("Pas de donnée fiable : utiliser la télécommande");
-      if(!l.length) l.push(horsHeures(now) ? "Club fermé" : "Plus de réservation aujourd'hui");
+      if(e==="inconnu") l.push("Pas de donnée fiable : télécommande");
+      if(!l.length) l.push(horsHeures(D, now) ? "Club fermé" : "Plus de réservation aujourd'hui");
       h += `<div class="carte" style="border-color:${COUL[e]}"><div class="n">${t.nom}</div>
-            <div class="v" style="background:${COUL[e]};box-shadow:0 0 45px ${COUL[e]}"></div>
+            <div class="v" style="background:${COUL[e]};box-shadow:0 0 35px ${COUL[e]}"></div>
             <div class="s" style="color:${COUL[e]}">${TXT[e]}</div><div class="d">${l.join("<br>")}</div></div>`;
     }
     h += "</div>";
-    document.getElementById("legende").innerHTML = "";
   }
-  document.getElementById("contenu").innerHTML = h;
+  return h;
 }
-rendre(); setInterval(rendre, 20000);
+function rendre(){
+  const now = Date.now();
+  const jt = new Date().toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long",timeZone:FUSEAU});
+  document.getElementById("titre").textContent = (MODE==="planning" ? "Planning Smashing — " : "Éclairage Smashing — ") + jt;
+  const lien = MODE==="planning" ? '<a href="voyants.html">voir les voyants</a>' : '<a href="index.html">voir le planning</a>';
+  document.getElementById("sous").innerHTML = "Heure actuelle " + hm(now) + " · " + lien;
+  let h = "";
+  for(const s of SPORTS) if(DONNEES[s]) h += section(DONNEES[s], now);
+  document.getElementById("contenu").innerHTML = h || "<p style='margin:24px'>Pas encore de données.</p>";
+  document.getElementById("legende").innerHTML = MODE==="planning" ? '<span><i class="reserve"></i>Réservé (lumière)</span><span><i class="libre"></i>Libre</span><span><i class="inconnu"></i>Inconnu</span><span><i style="background:#4f8cff"></i>Maintenant</span>' : "";
+}
+charger(); setInterval(rendre, 20000); setInterval(charger, 300000);
 </script>
 </body></html>"""
 
 
 def pages_publiques(etat, cfg, demo):
-    """Planning (index.html) + voyants (voyants.html). Les pages contiennent les réservations du jour
-    et calculent elles-mêmes l'heure et les voyants : il suffit de les renvoyer après chaque relevé."""
+    """Page commune padel + tennis (index.html, voyants.html) et données du sport (donnees_<sport>.json).
+    La page charge les données des deux sports et calcule elle-même l'heure et les voyants."""
     with etat.verrou:
         donnees = donnees_jour(etat, cfg)
     if donnees["releve"]:
@@ -1008,11 +1031,11 @@ def pages_publiques(etat, cfg, demo):
             donnees["releve"] = int(datetime.fromisoformat(donnees["releve"]).timestamp() * 1000)
         except ValueError:
             donnees["releve"] = None
-    js = json.dumps(donnees, ensure_ascii=False).replace("</", "<\\/")
-    page = lambda mode, titre: (PAGE_PUBLIQUE.replace("__DONNEES__", js)
-                                .replace("__MODE__", mode).replace("__TITRE__", titre))
     sport = cfg.get("sport", "padel")
-    return {"index.html": page("planning", f"Planning {sport}"), "voyants.html": page("voyants", f"Lumières {sport}")}
+    page = lambda mode, titre: PAGE_PUBLIQUE.replace("__MODE__", mode).replace("__TITRE__", titre)
+    return {f"donnees_{sport}.json": json.dumps(donnees, ensure_ascii=False),
+            "index.html": page("planning", "Planning Smashing"),
+            "voyants.html": page("voyants", "Lumières Smashing")}
 
 
 FICHIER_DERNIERE_PUB = os.path.join(ICI, "derniere_publication.txt")
@@ -1020,12 +1043,11 @@ CFG_COURANTE = {}
 
 
 def fichier_derniere_pub():
-    """Un fichier par dossier publié (padel et tennis ne se mélangent pas)."""
-    dossier = CFG_COURANTE.get("publication", {}).get("dossier", "")
-    nom = os.path.basename(dossier.rstrip("/")) if dossier else ""
-    if not nom or nom == "padel":
+    """Un fichier de suivi par sport (padel et tennis publient dans le même dossier)."""
+    sport = CFG_COURANTE.get("sport", "padel")
+    if sport == "padel":
         return FICHIER_DERNIERE_PUB
-    return os.path.join(ICI, f"derniere_publication_{nom}.txt")
+    return os.path.join(ICI, f"derniere_publication_{sport}.txt")
 
 
 def deja_publie(signature):
@@ -1124,7 +1146,13 @@ def publier_une_fois(cfg):
     if cfg["source"] != "fichier":
         sys.exit("--publier fonctionne avec \"source\": \"fichier\" ou \"iclub\"")
     etat, obs, source = Etat(cfg), Observations(), SourceFichier(cfg)
-    capture, jour_releve, libres = source.lire()
+    try:
+        capture, jour_releve, libres = source.lire()
+    except ErreurSource as e:
+        if e.format_change:
+            publier_erreur(cfg, str(e))
+        print(f"[{datetime.now(tz):%H:%M:%S}] ERREUR : {e}", file=sys.stderr)
+        return
     obs.mettre_a_jour(source.terrains, libres, jour_releve, cfg, capture)
     obs.sauver()
     etat.terrains = {rid: nom_terrain(cfg, rid, n) for rid, n in source.terrains.items()}
@@ -1139,13 +1167,42 @@ def publier_une_fois(cfg):
     print(f"[{datetime.now(tz):%H:%M:%S}] relevé de {capture.astimezone(tz):%H:%M} publié")
 
 
+FICHIER_ERREURS = os.path.join(ICI, "erreurs.log")
+
+
+def publier_erreur(cfg, message):
+    """La source n'est plus lisible : on publie un état « erreur » pour ce sport
+    (bandeau rouge + voyants orange sur la page) et on le note dans erreurs.log."""
+    tz = ZoneInfo(cfg["fuseau"])
+    try:
+        with open(FICHIER_ERREURS, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(tz):%Y-%m-%d %H:%M:%S}  [{cfg.get('sport', '?')}]  {message}\n")
+    except OSError:
+        pass
+    Alertes(cfg).envoyer(f"Planning {cfg.get('sport', '')} : problème de lecture", message)
+    signature = "erreur|" + message
+    if deja_publie(signature):
+        return
+    etat = Etat(cfg)
+    etat.derniere_sync = datetime.now(timezone.utc)
+    etat.erreur = message
+    publier(etat, cfg, False)
+    noter_publication(signature)
+
+
 def publier_une_fois_iclub(cfg):
     """Tennis : lit le planning public i-Club du jour, publie s'il a changé, puis s'arrête."""
     import hashlib
     tz = ZoneInfo(cfg["fuseau"])
     source = SourceIClub(cfg)
     aujourdhui = datetime.now(tz).date()
-    intervalles = source.reservations(aujourdhui, tz)
+    try:
+        intervalles = source.reservations(aujourdhui, tz)
+    except ErreurSource as e:
+        if e.format_change:
+            publier_erreur(cfg, str(e))
+        print(f"[{datetime.now(tz):%H:%M:%S}] ERREUR : {e}", file=sys.stderr)
+        return
     etat = Etat(cfg)
     etat.terrains = dict(source.terrains)
     etat.intervalles = intervalles

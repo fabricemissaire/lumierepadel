@@ -3,7 +3,8 @@
   "sport": "tennis",
   "iclub": {
     "club_id": 80,
-    "activite_id": 108
+    "activite_id": 108,
+    "terrains_attendus": 6
   },
   "ouverture": "08:00",
   "fermeture": "23:30",
@@ -12,9 +13,6 @@
   "intervalle_sync_s": 600,
   "fuseau": "Europe/Brussels",
   "port": 8081,
-  "liens_autres_pages": {
-    "Padel": "../padel/"
-  },
   "alertes": {
     "telegram_bot_token": "",
     "telegram_chat_id": "",
@@ -27,7 +25,7 @@
     "port": 22,
     "utilisateur": "XXXXXXX_ssh",
     "mot_de_passe": "A_REMPLIR_EN_LOCAL_UNIQUEMENT",
-    "dossier": "webroots/www/tennis",
+    "dossier": "webroots/www/smashing",
     "intervalle_s": 300
   }
 }

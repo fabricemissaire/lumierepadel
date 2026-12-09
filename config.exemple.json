@@ -1,0 +1,34 @@
+{
+  "source": "fichier",
+  "tenant_id": "69e40133-ffd5-4685-9237-04b212371617",
+  "sport_id": "PADEL",
+  "ouverture": "09:30",
+  "fermeture": "21:30",
+  "minutes_avant": 5,
+  "minutes_apres": 5,
+  "intervalle_sync_s": 180,
+  "heures_slots": "utc",
+  "noms_terrains": {
+    "4da94613-e921-4f4c-abd8-cbc05e681cbc": "Beobank",
+    "33227dac-b2f9-40a5-9700-cc4e225d6e89": "Van der Valk"
+  },
+  "fuseau": "Europe/Brussels",
+  "port": 8080,
+  "alertes": {
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "home_assistant_webhook": "",
+    "erreurs_avant_alerte": 3
+  },
+  "publication": {
+    "active": false,
+    "hote": "ssh.XXXXXXX.service.one",
+    "port": 22,
+    "utilisateur": "XXXXXXX_ssh",
+    "mot_de_passe": "A_REMPLIR_EN_LOCAL_UNIQUEMENT",
+    "dossier": "webroots/www/padel",
+    "intervalle_s": 300
+  },
+  "client_id": "",
+  "secret": ""
+}

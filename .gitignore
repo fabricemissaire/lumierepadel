@@ -1,0 +1,21 @@
+# --- Fichiers sensibles : ne JAMAIS les envoyer sur GitHub ---
+config.json
+config_*.json
+!config.exemple.json
+!config_tennis.exemple.json
+Recap*.md
+*.secret
+sftp_hote_connu.txt
+
+# --- Fichiers de fonctionnement (générés) ---
+releve_padel.json
+observations.json
+observations.json.tmp
+derniere_publication.txt
+diagnostic.json
+
+# --- Python / système ---
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

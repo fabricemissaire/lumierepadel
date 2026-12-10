@@ -16,6 +16,7 @@ diagnostic.json
 journal_lumieres.log
 erreurs.log
 derniere_publication_*.txt
+suivi_*.json
 
 # --- Python / système ---
 __pycache__/

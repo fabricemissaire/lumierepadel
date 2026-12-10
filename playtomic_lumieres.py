@@ -909,6 +909,7 @@ def donnees_jour(etat, cfg):
         "liens": cfg.get("liens_autres_pages", {}),
         "source_txt": "Lecture i-Club" if cfg["source"] == "iclub" else "Relevé Playtomic",
         "erreur": etat.erreur,
+        "verifie": getattr(etat, "verifie", None),
     }
 
 
@@ -978,7 +979,11 @@ async function charger(){
 }
 function section(D, now){
   const aJour = (jourIci()===D.jour);
-  let h = `<h2>${NOMS[D.sport]||D.sport}</h2><div class="sous">${D.source_txt||"Relevé"} : ${D.releve? hm(D.releve):"—"}</div>`;
+  let info = `${D.source_txt||"Relevé"} : ${D.releve? hm(D.releve):"—"}`;
+  if(D.verifie) info = `Planning i-Club inchangé depuis ${D.releve? hm(D.releve):"—"} · vérifié à ${hm(D.verifie)}`;
+  let h = `<h2>${NOMS[D.sport]||D.sport}</h2><div class="sous">${info}</div>`;
+  if(D.verifie && now - D.verifie > 75*60000 && !horsHeures(D, now))
+    h += `<div class="err">⚠ Pas de vérification depuis ${hm(D.verifie)} : la tâche de lecture semble arrêtée (PC éteint ?).</div>`;
   if(D.erreur) return h + `<div class="err">⚠ ${D.erreur}<br>Données non fiables : utiliser les télécommandes.</div>`;
   if(!aJour && !horsHeures(D, now)) h += '<div class="err">⚠ Pas encore de relevé pour aujourd\'hui : voyants en « inconnu », utiliser les télécommandes.</div>';
   const pct = t => Math.max(0,Math.min(100,(t-D.ouverture)/(D.fermeture-D.ouverture)*100));
@@ -1094,7 +1099,7 @@ def connexion_sftp(cfg):
     return client, client.open_sftp()
 
 
-def publier(etat, cfg, demo):
+def publier(etat, cfg, demo, seulement_donnees=False):
     pub = cfg["publication"]
     client, sftp = connexion_sftp(cfg)
     try:
@@ -1105,6 +1110,8 @@ def publier(etat, cfg, demo):
             except IOError:
                 sftp.mkdir(dossier)
         for nom, html in pages_publiques(etat, cfg, demo).items():
+            if seulement_donnees and not nom.endswith(".json"):
+                continue
             cible = f"{dossier}/{nom}" if dossier else nom
             tmp = cible + ".tmp"
             with sftp.open(tmp, "w") as f:
@@ -1218,14 +1225,25 @@ def publier_une_fois_iclub(cfg):
     contenu = json.dumps({r: [(d.isoformat(), f.isoformat()) for d, f, _ in sorted(l)]
                           for r, l in intervalles.items()}, sort_keys=True)
     signature = hashlib.sha1(contenu.encode()).hexdigest()[:16]
-    etat.signature = etat.derniere_sync.isoformat()        # heure de lecture affichée sur la page
-    if deja_publie(signature):
-        print(f"[{datetime.now(tz):%H:%M:%S}] planning tennis inchangé : rien à faire")
-        return
-    publier(etat, cfg, False)
-    noter_publication(signature)
+    maintenant = datetime.now(timezone.utc)
+    suivi_f = os.path.join(ICI, f"suivi_{cfg.get('sport', 'tennis')}.json")
+    try:
+        with open(suivi_f, encoding="utf-8") as f:
+            suivi = json.load(f)
+    except (OSError, ValueError):
+        suivi = {}
+    change = not (suivi.get("signature") == signature and suivi.get("jour") == str(aujourdhui))
+    if change:
+        suivi = {"signature": signature, "jour": str(aujourdhui), "depuis": maintenant.isoformat()}
+    etat.signature = suivi["depuis"]                         # planning inchangé depuis…
+    etat.verifie = int(maintenant.timestamp() * 1000)        # …vérifié à
+    publier(etat, cfg, False, seulement_donnees=not change)
+    suivi["verifie"] = maintenant.isoformat()
+    with open(suivi_f, "w", encoding="utf-8") as f:
+        json.dump(suivi, f)
     nb = sum(len(l) for l in intervalles.values())
-    print(f"[{datetime.now(tz):%H:%M:%S}] planning tennis publié ({nb} réservation(s))")
+    print(f"[{datetime.now(tz):%H:%M:%S}] planning tennis {'publié' if change else 'inchangé, heure de vérification publiée'}"
+          f" ({nb} réservation(s))")
 
 
 def test_publication(cfg):
@@ -1380,7 +1398,8 @@ def creer_handler(etat, cfg, demo):
                     "derniere_sync": etat.derniere_sync.astimezone(tz).isoformat(timespec="seconds")
                                      if etat.derniere_sync else None,
                     "donnees_fiables": not perime and etat.erreur is None,
-                    "erreur": etat.erreur, "source": "demo" if demo else cfg["source"],
+                    "erreur": etat.erreur,
+        "verifie": getattr(etat, "verifie", None), "source": "demo" if demo else cfg["source"],
                     "heures_playtomic": etat.mode_heures, "terrains": terrains,
                 }
             if self.path.startswith("/api/etat"):
